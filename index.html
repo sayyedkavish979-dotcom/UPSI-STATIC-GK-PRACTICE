@@ -5028,11 +5028,21 @@
   function topicQuestionProgress(section,topic){return questionsForSection(section,topic.id).filter(isQuestionCompleted).length}
   function topicIsCompleted(section,topic){const items=questionsForSection(section,topic.id);return items.length>0&&items.every(isQuestionCompleted)}
   function sectionIsCompleted(section){return section.topics.length>0&&section.topics.every(topic=>topicIsCompleted(section,topic))}
-  function savedSessionStatus(sessionId){const session=state.savedSessions&&state.savedSessions[sessionId],index=session&&session.currentIndex,total=session&&session.total;return session&&Number.isInteger(index)&&Number.isInteger(total)&&total>0&&index>0&&index<total?session:null}
+  function savedSessionStatus(sessionId){
+    const saved=state.savedSessions&&state.savedSessions[sessionId],[kind,sectionId,...topicParts]=String(sessionId||"").split(":"),topicId=kind==="topic"?topicParts.join(":"):null,section=DB.find(item=>item.id===sectionId);
+    if(!section||(kind!=="world"&&kind!=="topic")||(kind==="topic"&&!topicId))return null;
+    const items=questionsForSection(section,topicId||undefined),index=saved&&saved.currentIndex,total=saved&&saved.total;
+    if(saved&&saved.sectionId===sectionId&&(saved.topicId||null)===topicId&&Array.isArray(saved.questionOrder)&&saved.questionOrder.length===items.length&&total===items.length&&Number.isInteger(index)&&index>=0&&index<total){
+      const signatures=new Set(items.map(questionSignature));
+      if(saved.questionOrder.every(signature=>signatures.has(signature)))return saved;
+    }
+    const resumeIndex=items.findIndex(q=>!isQuestionCompleted(q));
+    return resumeIndex<0?null:{sectionId,topicId,mode:topicId?"chapter":"tutor",questionOrder:items.map(questionSignature),currentIndex:resumeIndex,answers:Array(items.length).fill(null),correctCount:0,wrongCount:0,total:items.length};
+  }
   function resumeSessionLabel(sessionId,total){const session=savedSessionStatus(sessionId);return session?"▶ Resume · Q"+(session.currentIndex+1)+"/"+total:""}
   function saveActiveSession(){
     const a=active;if(!a||!a.sessionId)return;
-    const answered=a.answers[a.index]!==null,currentIndex=a.index+(answered?1:0),correctCount=Number.isInteger(a.correctCount)?a.correctCount:a.answers.filter((answer,i)=>answer===a.items[i].answer).length,wrongCount=Number.isInteger(a.wrongCount)?a.wrongCount:a.answers.filter((answer,i)=>answer!==null&&answer!==a.items[i].answer).length;
+    const answered=a.answers[a.index]!==null,currentIndex=Math.min(a.index+(answered?1:0),a.items.length-1),correctCount=Number.isInteger(a.correctCount)?a.correctCount:a.answers.filter((answer,i)=>answer===a.items[i].answer).length,wrongCount=Number.isInteger(a.wrongCount)?a.wrongCount:a.answers.filter((answer,i)=>answer!==null&&answer!==a.items[i].answer).length;
     a.correctCount=correctCount;a.wrongCount=wrongCount;
     state.savedSessions[a.sessionId]={sectionId:a.sectionId||null,topicId:a.topicId||null,mode:a.mode,questionOrder:a.items.map(questionSignature),currentIndex,answers:[...a.answers],score:a.items.length?Math.round(correctCount/a.items.length*100):0,correctCount,wrongCount,total:a.items.length,updatedAt:Date.now()};
     saveState();
@@ -5046,7 +5056,7 @@
     const answers=Array(session.total).fill(null);
     if(Array.isArray(session.answers))session.answers.forEach((answer,i)=>{if(Number.isInteger(answer)&&answer>=0&&answer<4)answers[i]=answer});
     active={mode:session.mode||"tutor",sectionId:section.id,topicId:session.topicId||null,sessionId,items:items.map(x=>({...x})),index:session.currentIndex,answers,started:Date.now(),marked:new Set(),combo:0,hearts:3,gameOver:false,feedback:null,xpEarned:0,visited:new Set([session.currentIndex]),correctCount:Number.isInteger(session.correctCount)?session.correctCount:0,wrongCount:Number.isInteger(session.wrongCount)?session.wrongCount:0};
-    state.combo=0;state.hearts=3;drawGameHud();renderTutor();return true;
+    state.combo=0;state.hearts=3;saveActiveSession();drawGameHud();renderTutor();return true;
   }
   function dueRevisionItems(limit=25){
     const now=Date.now(),due=allQuestions().filter(q=>{
