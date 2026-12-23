@@ -5006,7 +5006,8 @@
   function isValidCustomPYQ(q){return !!q&&typeof q.id==="string"&&typeof q.sectionId==="string"&&DB.some(s=>s.id===q.sectionId)&&typeof q.q==="string"&&q.q.trim().length>0&&Array.isArray(q.options)&&q.options.length===4&&q.options.every(x=>typeof x==="string"&&x.trim())&&Number.isInteger(q.answer)&&q.answer>=0&&q.answer<4&&typeof q.trick==="string"&&q.trick.trim().length>0&&["UPSI 2021","UPSI 2017","UPSI 2011","Other Official Shift"].includes(q.year)&&typeof q.shift==="string"&&typeof q.officialSource==="string"&&q.officialSource.trim().length>0&&q.userCertified===true}
   function announce(message){const el=document.getElementById("liveMessage");if(el)el.textContent=message}
   function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-  function today(){const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
+  function localDateKey(d=new Date()){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
+  function yesterdayKey(d=new Date()){const yesterday=new Date(d);yesterday.setDate(yesterday.getDate()-1);return localDateKey(yesterday)}
   function questionSignature(q){return q.signature||q.id||((q.sectionId||"unknown")+"::"+String(q.q||"").trim())}
   function getQuestionProgress(q){const sig=questionSignature(q);return state.questionProgress[sig]||{mastered:false,correctCount:0,wrongCount:0,lastReviewed:null,nextReviewDue:null,intervalIndex:0}}
   function updateQuestionProgress(q,correct){
@@ -5076,7 +5077,7 @@
     if(!("speechSynthesis" in window)||typeof SpeechSynthesisUtterance==="undefined"){announce("Voice read-aloud is not supported by this browser.");return}
     stopSpeech();const utterance=new SpeechSynthesisUtterance(text);utterance.rate=.92;utterance.pitch=1;utterance.lang=/हिंदी|[अ-ह]/.test(text)?"hi-IN":"en-IN";window.speechSynthesis.speak(utterance);
   }
-  function ensureDailyMissions(){if(state.dailyMissions.date!==today()){state.dailyMissions={date:today(),correct:0,bestCombo:0,redeemed:0,rewards:{}};saveState()}}
+  function ensureDailyMissions(){if(state.dailyMissions.date!==localDateKey()){state.dailyMissions={date:localDateKey(),correct:0,bestCombo:0,redeemed:0,rewards:{}};saveState()}}
   function missionDefinitions(){return [
     {id:"sharp",title:"Sharp Shooter",detail:"Answer 1085 questions correctly today",progress:state.dailyMissions.correct,target:10,reward:50,icon:"🎯"},
     {id:"combo",title:"Combo Master",detail:"Reach a 3x answer streak in any battle",progress:state.dailyMissions.bestCombo,target:3,reward:40,icon:"🔥"},
@@ -5134,7 +5135,21 @@
     showModal(`<div class="p-6 sm:p-8"><div class="flex items-start justify-between"><div><p class="brand text-xs font-black uppercase tracking-[.22em]">Career Progress</p><h2 id="modalTitle" class="mt-1 text-3xl font-black">Rank Emblem</h2></div><button id="closeRank" class="btn btn-quiet">✕</button></div><div class="mt-6 grid gap-3">${ranks.map((r,i)=>`<div class="hud-card flex items-center justify-between rounded-2xl p-4 ${i+1===current?"border-violet-400 shadow-lg":""}"><div><p class="font-black">${i+1}. ${r[0]}</p><p class="muted text-xs">${r[1]} XP</p></div><span class="text-2xl">${i+1<=current?"🏅":"🔒"}</span></div>`).join("")}</div></div>`,closeModal);
     document.getElementById("closeRank").onclick=closeModal;
   }
-  function recordStudyActivity(){const now=today();if(state.lastStudyDate!==now){const y=new Date();y.setDate(y.getDate()-1);const yesterday=y.getFullYear()+"-"+String(y.getMonth()+1).padStart(2,"0")+"-"+String(y.getDate()).padStart(2,"0");state.streak=state.lastStudyDate===yesterday?state.streak+1:1;state.lastStudyDate=now;saveState()}}
+  function recordStudyActivity(){
+    const todayKey=localDateKey(),lastDate=state.lastStudyDate,streak=Number(state.streak)||0;
+    if(lastDate===todayKey)state.streak=Math.max(1,streak);
+    else if(lastDate===yesterdayKey())state.streak=streak+1;
+    else state.streak=1;
+    state.lastStudyDate=todayKey;
+    saveState();
+    const streakCount=document.getElementById("streakCount");
+    if(streakCount)streakCount.textContent=state.streak;
+  }
+  function displayedStreak(){
+    const lastDate=state.lastStudyDate;
+    if(lastDate!==localDateKey()&&lastDate!==yesterdayKey())return 0;
+    return Number(state.streak)||0;
+  }
   function topicKey(section,topic){return section.id+":"+topic.id}
   function topicIsRevised(section,topic){const key=topicKey(section,topic),mastery=state.mastery[key];return mastery&&typeof mastery.revised==="boolean"?mastery.revised:!!state.revised[key]}
   function topicMastery(section,topic){const saved=state.mastery[topicKey(section,topic)]||{};return {concept:!!saved.concept,dppSolved:!!saved.dppSolved,revised:typeof saved.revised==="boolean"?saved.revised:!!state.revised[topicKey(section,topic)]}}
@@ -5205,7 +5220,7 @@
     const dateText=document.getElementById("examDateText");if(dateText){const d=new Date(date+"T12:00:00");dateText.textContent="Target: "+d.toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric"})}
     const dueCount=dueRevisionItems(1000).length,dueEl=document.getElementById("dueCount");if(dueEl)dueEl.textContent=dueCount;
     const unToggle=document.getElementById("unattemptedToggle");if(unToggle){unToggle.classList.toggle("active",!!state.unattemptedOnly);unToggle.setAttribute("aria-pressed",String(!!state.unattemptedOnly));unToggle.textContent=state.unattemptedOnly?"✨ Unattempted / Unmastered: ON":"✨ Unattempted / Unmastered Only"}
-    document.getElementById("streakCount").textContent=state.streak;
+    document.getElementById("streakCount").textContent=displayedStreak();
     const total=DB.reduce((n,s)=>n+s.topics.length,0),done=Object.values(state.revised).filter(Boolean).length,pct=Math.round(done/total*100);
     document.getElementById("mistakeCount").textContent=state.mistakes.length;
     const groups=subjectGroups();
@@ -5292,7 +5307,7 @@
     const topicResults=DB.flatMap(section=>section.topics.map(topic=>{const ids=items.map((q,i)=>q.sectionId===section.id&&q.topic===topic.id?i:-1).filter(i=>i>=0);if(!ids.length)return null;const hits=ids.filter(i=>answers[i]===items[i].answer).length;return {name:topic.name,accuracy:Math.round(hits/ids.length*100),correct:hits,total:ids.length}}).filter(Boolean));
     const pillarResults=PILLARS.map(pillar=>{const ids=items.map((q,i)=>questionPillar(q)===pillar.id?i:-1).filter(i=>i>=0);if(!ids.length)return {...pillar,accuracy:null,correct:0,total:0,qualified:false};const hits=ids.filter(i=>answers[i]===items[i].answer).length,ratio=hits/ids.length;return {...pillar,accuracy:Math.round(ratio*100),correct:hits,total:ids.length,qualified:ratio>=.35}});
     const allPillarsAssessed=pillarResults.every(p=>p.total>0),qualification=allPillarsAssessed?(correct/total>=.5&&pillarResults.every(p=>p.qualified)?"qualified":"not-qualified"):"incomplete";
-    state.quizCount++;state.scores.push({accuracy,date:today()});if(state.scores.length>100)state.scores=state.scores.slice(-100);saveState();
+    state.quizCount++;state.scores.push({accuracy,date:localDateKey()});if(state.scores.length>100)state.scores=state.scores.slice(-100);saveState();
     return {accuracy,marks:correct*2.5,maxMarks:total*2.5,scaledMarks:total?Math.round(correct/total*400*10)/10:0,qualification,pillarResults,sectionResults,topicResults,elapsed,avg:total?Math.round(elapsed/1000/total):0};
   }
   function showResults(stats,correct,total,onClose,timeout){
@@ -5456,6 +5471,8 @@
   function validateBackupGameState(gameState){
     if(!isPlainObject(gameState))return false;
     if("xp" in gameState&&(typeof gameState.xp!=="number"||!Number.isFinite(gameState.xp)||gameState.xp<0))return false;
+    if("streak" in gameState&&(typeof gameState.streak!=="number"||!Number.isFinite(gameState.streak)||gameState.streak<0))return false;
+    if("lastStudyDate" in gameState&&typeof gameState.lastStudyDate!=="string")return false;
     if("revised" in gameState&&!isPlainObject(gameState.revised))return false;
     if("mastery" in gameState&&!isPlainObject(gameState.mastery))return false;
     if("mistakes" in gameState&&!Array.isArray(gameState.mistakes))return false;
